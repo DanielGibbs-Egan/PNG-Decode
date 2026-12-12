@@ -87,7 +87,7 @@ void readChunk(std::ifstream& file, Chunk& chunk)
 {
   readBigEndian(file, chunk.size);
   readBigEndian(file, chunk.type);
-  
+
   chunk.data = new uint8_t[chunk.size]();
   file.read(reinterpret_cast<char*>(chunk.data), chunk.size);
   

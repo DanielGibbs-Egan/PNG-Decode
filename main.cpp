@@ -21,7 +21,7 @@ struct Image
 		filterMethod,
 		interlaceMethod;
 	// image data
-	uint32_t* bitMap; 
+	uint32_t* bitMap = nullptr; 
 };
 
 struct TreeNode
@@ -55,6 +55,8 @@ struct Window
 		position = (position + 1) % 32000;
 	}
 };
+
+
 
 // store the IDAT image data
 void initializeImage(Image& image, Chunk& chunk)
@@ -125,10 +127,11 @@ TreeNode* buildHuffman(int M, int b1_count[], int N, uint8_t lengths[]);
 void deleteHuffman(TreeNode*& root);
 int readHuffmanData(BitStream& stream, TreeNode* root);
 
-void DEFLATE(Chunk& chunk);
+void DEFLATE(Chunk& chunk, int* decompressedData);
 
 int main(int argc, char* argv[])
 {
+
 	// check if the program is being run with correct number of inputs
 	if (argc != 2)
 		return 1;
@@ -157,7 +160,7 @@ int main(int argc, char* argv[])
 	imageData.size = 0;
 	imageData.type = IDAT_CHUNK;
 	imageData.data = nullptr;
-  
+
 	// extract the next chunk
 	readChunk(inputFile, currentChunk);
 	while (!inputFile.eof() && currentChunk.type != IEND_CHUNK)
@@ -176,16 +179,39 @@ int main(int argc, char* argv[])
 		}
 
 		// free memory
-		delete [] currentChunk.data;
+		if (currentChunk.data != nullptr)
+			delete [] currentChunk.data;
 
 		// extract the next chunk
 		readChunk(inputFile, currentChunk);
 
 	}
 
+	int decompressedSize = image.height * (image.width * 4 + 1);
+	int* decompressedData = new int[decompressedSize]();
+
 	// use DEFLATE algorithm on PNG images compressed data
-	DEFLATE(imageData);
-	
+	DEFLATE(imageData, decompressedData);
+
+	int size = image.height * image.width * 4;
+	image.bitMap = new uint32_t[size]();
+
+	for (int i = 0; i < image.height; i++)
+	{
+		int filter = decompressedData[i * (image.width * 4 + 1)];
+		for (int j = 0; j < image.width; j++)
+		{
+			image.bitMap[i * (image.width * 4) + j] = decompressedData[i * (image.width * 4 + 1) + (j + 1)];
+			image.bitMap[i * (image.width * 4) + j + 1] = decompressedData[i * (image.width * 4 + 1) + (j + 2)];
+			image.bitMap[i * (image.width * 4) + j + 2] = decompressedData[i * (image.width * 4 + 1) + (j + 3)];
+			image.bitMap[i * (image.width * 4) + j + 3] = decompressedData[i * (image.width * 4 + 1) + (j + 4)];
+		}
+	}
+
+	// free decompressed data
+	delete[] decompressedData;
+	delete[] image.bitMap;
+
 	// free memory used by the file object
 	inputFile.close();
   
@@ -298,7 +324,7 @@ int readHuffmanData(BitStream& stream, TreeNode* root)
 
 Window window;
 
-void DEFLATE(Chunk& chunk)
+void DEFLATE(Chunk& chunk, int* decompressedData)
 {
 	// create a bit stream for the compressed image data
 	BitStream stream(chunk.data, chunk.size);
@@ -369,7 +395,6 @@ void DEFLATE(Chunk& chunk)
 		{
 			// determine the code using the huffman tree
 			int ID = readHuffmanData(stream, huffmanTree);
-			std::cout << ID << "\n";
 			// initialize variables
 			int j = 0;
 
@@ -456,7 +481,9 @@ void DEFLATE(Chunk& chunk)
 	distanceCodes = buildHuffman(16, b1_count, HDIST + 1, codeLengths + (HLIT + 257));
 
 	ofstream file("OUTPUT.txt");
-	
+
+	int a = 0;
+
 	// repeat while there is data to read
 	while (stream.checkBits(1))
 	{
@@ -467,6 +494,8 @@ void DEFLATE(Chunk& chunk)
 		{
 			// save the byte value and seperator
 			file << out << ", ";
+			decompressedData[a] = out;
+			a++;
 			// progress the window
 			window.pushNext(out);
 			continue;
@@ -490,12 +519,14 @@ void DEFLATE(Chunk& chunk)
 			int copyPos = (window.position - dist) % 32000;
 			if (copyPos < 0)
 				copyPos += 32000;
-
+			
 			// copy (length) bytes from the window 
 			for (int i = 0; i < length; i++)
 			{
 				// copy the previous byte from window
 				file << (int)window.bytes[copyPos] << ", ";
+				decompressedData[a] = (int)window.bytes[copyPos];
+				a++;
 				// progress the window with the copied data
 				window.pushNext(window.bytes[copyPos]);
 				// progress the copy position
@@ -504,13 +535,12 @@ void DEFLATE(Chunk& chunk)
 		}
 	}
 
-
 	// free trees from memory
 	deleteHuffman(literalLengthCodes);
 	deleteHuffman(distanceCodes);
 	
 	// output the amount of bytes used and the total amount of bytes
-	stream.printCompletion();
+	//stream.printCompletion();
 
 	// if there are no more chunks end
 	if (finalChunk) return;

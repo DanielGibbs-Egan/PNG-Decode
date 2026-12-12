@@ -39,7 +39,7 @@ class LZ77
     void copyData(int length, int distance);
 };
 
-int main()
+/*int main()
 {
 	for (int i = 0; i < 28; i++)
 		cout << extraBits(LENGTH_CODE_VALUE[i], 2) << ", ";
@@ -50,7 +50,7 @@ int main()
 	cout << extraBits(DISTANCE_CODE_VALUE[29], 1) << "\n";
 
 	return 0;
-}
+}*/
 
 void LZ77::copyData(int length, int distance)
 {
