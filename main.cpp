@@ -6,6 +6,7 @@ using std::cout;
 
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 #include "bitExtraction.h"
@@ -21,7 +22,7 @@ struct Image
 		filterMethod,
 		interlaceMethod;
 	// image data
-	uint32_t* bitMap = nullptr; 
+	char* bitMap = nullptr; 
 };
 
 struct TreeNode
@@ -127,7 +128,7 @@ TreeNode* buildHuffman(int M, int b1_count[], int N, uint8_t lengths[]);
 void deleteHuffman(TreeNode*& root);
 int readHuffmanData(BitStream& stream, TreeNode* root);
 
-void DEFLATE(Chunk& chunk, int* decompressedData);
+void DEFLATE(Chunk& chunk, char* decompressedData);
 
 int main(int argc, char* argv[])
 {
@@ -188,28 +189,139 @@ int main(int argc, char* argv[])
 	}
 
 	int decompressedSize = image.height * (image.width * 4 + 1);
-	int* decompressedData = new int[decompressedSize]();
+	char* decompressedData = new char[decompressedSize]();
 
 	// use DEFLATE algorithm on PNG images compressed data
 	DEFLATE(imageData, decompressedData);
 
 	int size = image.height * image.width * 4;
-	image.bitMap = new uint32_t[size]();
+	image.bitMap = new char[size]();
+
+	char* dest = image.bitMap;
+	char* filter_ptr = dest;
+	char* src = decompressedData;
 
 	for (int i = 0; i < image.height; i++)
 	{
-		int filter = decompressedData[i * (image.width * 4 + 1)];
-		for (int j = 0; j < image.width; j++)
+		int filter = src[0];
+
+		src++;
+		for (int j = 0; j < image.width; j++) 
 		{
-			image.bitMap[i * (image.width * 4) + j] = decompressedData[i * (image.width * 4 + 1) + (j + 1)];
-			image.bitMap[i * (image.width * 4) + j + 1] = decompressedData[i * (image.width * 4 + 1) + (j + 2)];
-			image.bitMap[i * (image.width * 4) + j + 2] = decompressedData[i * (image.width * 4 + 1) + (j + 3)];
-			image.bitMap[i * (image.width * 4) + j + 3] = decompressedData[i * (image.width * 4 + 1) + (j + 4)];
+			// copy flip rgba to bgra
+			dest[0] = src[2];
+			dest[1] = src[1];
+			dest[2] = src[0];
+			dest[3] = src[3];
+			// increment
+			dest += 4;
+			src += 4;
+		}
+
+		for (int j = 0; j < image.width * 4; j++)
+		{
+			// a, b, c are positive
+			unsigned char a = (j < 4) ? 0 : *(filter_ptr - 4);
+			unsigned char b = (i == 0) ? 0 : *(filter_ptr - (image.width << 2));
+			unsigned char c = (i == 0 || j < 4) ? 0 : *(filter_ptr - (image.width << 2) - 4);
+			int p = a + b - c;
+			int
+				pa = (p < a) ? a - p : p - a,
+				pb = (p < b) ? b - p : p - b,
+				pc = (p < c) ? c - p : p - c;
+
+			switch (filter)
+			{
+			case 0:
+				break;
+			case 1:
+				filter_ptr[0] += a;
+				break;
+			case 2:
+				filter_ptr[0] += b;
+				break;
+			case 3:
+				filter_ptr[0] += (a + b) / 2;
+				break;
+			case 4:
+				filter_ptr[0] += (pa < pb) ? ((pa < pc) ? a : c) : ((pb < pc) ? b : c);
+				break;
+			}
+			filter_ptr++;
 		}
 	}
-
+	
 	// free decompressed data
 	delete[] decompressedData;
+
+	ofstream file("OUTPUT.bmp", std::ios::binary);
+	uint32_t data;
+
+	/* file header */
+
+	// type
+	data = 0x4D42;
+	file.write(reinterpret_cast<char*>(&data), 2);
+
+	// size
+	data = 54 + 4 * image.height * image.width;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// reserved 1 & 2
+	data = 0;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// offset bits
+	data = 54;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	/* DIB header */
+
+	// header size
+	data = 40;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// calculate the negative of the images height
+	int32_t height_neg = -(int32_t)image.height;
+	// image dimensions
+	file.write(reinterpret_cast<char*>(&image.width), 4);
+	file.write(reinterpret_cast<char*>(&height_neg), 4);
+
+	// planes
+	data = 1;
+	file.write(reinterpret_cast<char*>(&data), 2);
+
+	// bit count
+	data = 32;
+	file.write(reinterpret_cast<char*>(&data), 2);
+
+	// compression
+	data = 0;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// image size
+	data = 4 * image.height * image.width;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// pixels per meter x,y
+	data = 0;
+	file.write(reinterpret_cast<char*>(&data), 4);
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// colors used
+	data = 0;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	// colors important
+	data = 0;
+	file.write(reinterpret_cast<char*>(&data), 4);
+
+	/* image data */
+	file.write(image.bitMap, image.height * image.width * 4);
+
+	file.close();
+
+	// free image data
 	delete[] image.bitMap;
 
 	// free memory used by the file object
@@ -324,13 +436,14 @@ int readHuffmanData(BitStream& stream, TreeNode* root)
 
 Window window;
 
-void DEFLATE(Chunk& chunk, int* decompressedData)
+void DEFLATE(Chunk& chunk, char* decompressedData)
 {
 	// create a bit stream for the compressed image data
+	
 	BitStream stream(chunk.data, chunk.size);
 
-	// read data until start code is found
-	while (stream.readBits(8) != 120);
+	if (stream.readBits(4) != 8) return;
+	stream.readBits(4);
 
 	// read data until start code is found
 	stream.readBits(8);
@@ -460,7 +573,7 @@ void DEFLATE(Chunk& chunk, int* decompressedData)
 	{
 		b1_count[codeLengths[i]]++;
 	}
-	
+
 	// create a huffman tree with max code length of (16) and (HLIT + 257) unique codes
 	literalLengthCodes = buildHuffman(16, b1_count, HLIT + 257, codeLengths);
 
@@ -480,8 +593,6 @@ void DEFLATE(Chunk& chunk, int* decompressedData)
 	// obtain the codelengths for distance codes by shifting over HLIT + 257 indices
 	distanceCodes = buildHuffman(16, b1_count, HDIST + 1, codeLengths + (HLIT + 257));
 
-	ofstream file("OUTPUT.txt");
-
 	int a = 0;
 
 	// repeat while there is data to read
@@ -493,7 +604,6 @@ void DEFLATE(Chunk& chunk, int* decompressedData)
 		if (out < 256)
 		{
 			// save the byte value and seperator
-			file << out << ", ";
 			decompressedData[a] = out;
 			a++;
 			// progress the window
@@ -524,7 +634,6 @@ void DEFLATE(Chunk& chunk, int* decompressedData)
 			for (int i = 0; i < length; i++)
 			{
 				// copy the previous byte from window
-				file << (int)window.bytes[copyPos] << ", ";
 				decompressedData[a] = (int)window.bytes[copyPos];
 				a++;
 				// progress the window with the copied data

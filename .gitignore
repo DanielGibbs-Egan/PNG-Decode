@@ -2,8 +2,10 @@
 # This .gitignore file was automatically created by Microsoft(R) Visual Studio.
 ################################################################################
 
-/OUTPUT.txt
 /a.exe
 /.vs
 /CppProperties.json
 /star.png
+/OUTPUT.bmp
+/OUTPUT.bytes
+/FaceDirectional.png
